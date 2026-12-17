@@ -2,13 +2,20 @@
 #include <dlfcn.h>
 #include <android/log.h>
 #include <cstdlib>
-#include "substrate.h"
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "Furniture081", __VA_ARGS__)
+#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "Furniture081", __VA_ARGS__)
 
 struct Tile {
-    void** vtable;
-    char filler[120];
+    void** vtable;      // 0x00 (4 bytes)
+    int id;             // 0x04 (4 bytes) - En MCPE 0.8.1 el ID esta justo aqui
+    float minX;         // 0x08
+    float minY;         // 0x0C
+    float minZ;         // 0x10
+    float maxX;         // 0x14
+    float maxY;         // 0x18
+    float maxZ;         // 0x1C
+    char filler[96];
 };
 
 struct TileRenderer {
@@ -22,21 +29,28 @@ struct LevelSource {
     void** vtable;
 };
 
-static void (*Tile_setShape)(Tile*, float, float, float, float, float, float);
-static bool (*TileRenderer_tessellateBlockInWorld)(TileRenderer*, Tile*, int, int, int);
+static bool (*TileRenderer_tessellateBlockInWorld)(TileRenderer*, Tile*, int, int, int) = NULL;
+static bool (*orig_tessellateInWorld)(TileRenderer*, Tile*, int, int, int) = NULL;
 static Tile** Tile_tiles = NULL;
 
+static void setTileBounds(Tile* tile, float minX, float minY, float minZ, float maxX, float maxY, float maxZ) {
+    tile->minX = minX;
+    tile->minY = minY;
+    tile->minZ = minZ;
+    tile->maxX = maxX;
+    tile->maxY = maxY;
+    tile->maxZ = maxZ;
+}
+
 static int getRealBlockId(Tile* tile) {
+    if (!tile) return 0;
+    if (tile->id >= 224 && tile->id <= 243) {
+        return tile->id;
+    }
     if (Tile_tiles != NULL) {
         for (int id = 224; id <= 243; id++) {
-            if (Tile_tiles[id] == tile) {
-                return id;
-            }
+            if (Tile_tiles[id] == tile) return id;
         }
-    }
-    for (int offset = 4; offset <= 64; offset += 4) {
-        int val = *(int*)((char*)tile + offset);
-        if (val >= 224 && val <= 243) return val;
     }
     return 0;
 }
@@ -44,7 +58,7 @@ static int getRealBlockId(Tile* tile) {
 static void renderBox(TileRenderer* renderer, Tile* tile, int x, int y, int z,
                       float minX, float minY, float minZ,
                       float maxX, float maxY, float maxZ) {
-    Tile_setShape(tile, minX, minY, minZ, maxX, maxY, maxZ);
+    setTileBounds(tile, minX, minY, minZ, maxX, maxY, maxZ);
     TileRenderer_tessellateBlockInWorld(renderer, tile, x, y, z);
 }
 
@@ -64,8 +78,6 @@ static void renderRotatedBox(TileRenderer* renderer, Tile* tile, int x, int y, i
     }
     renderBox(renderer, tile, x, y, z, x1, minY, z1, x2, maxY, z2);
 }
-
-static bool (*orig_tessellateInWorld)(TileRenderer*, Tile*, int, int, int);
 
 static bool hook_tessellateInWorld(TileRenderer* renderer, Tile* tile, int x, int y, int z) {
     int blockId = getRealBlockId(tile);
@@ -87,7 +99,7 @@ static bool hook_tessellateInWorld(TileRenderer* renderer, Tile* tile, int x, in
             renderRotatedBox(renderer, tile, x, y, z, meta, 0.8f, 0.0f, 0.8f, 0.9f, 0.5f, 0.9f);
             renderRotatedBox(renderer, tile, x, y, z, meta, 0.1f, 0.5f, 0.1f, 0.9f, 0.6f, 0.9f);
             renderRotatedBox(renderer, tile, x, y, z, meta, 0.1f, 0.6f, 0.8f, 0.9f, 1.2f, 0.9f);
-            Tile_setShape(tile, 0.1f, 0.0f, 0.1f, 0.9f, 1.0f, 0.9f);
+            setTileBounds(tile, 0.1f, 0.0f, 0.1f, 0.9f, 1.0f, 0.9f);
             return true;
         }
 
@@ -96,7 +108,7 @@ static bool hook_tessellateInWorld(TileRenderer* renderer, Tile* tile, int x, in
             renderBox(renderer, tile, x, y, z, 0.125f, 0.0f, 0.125f, 0.875f, 0.125f, 0.875f);
             renderBox(renderer, tile, x, y, z, 0.375f, 0.125f, 0.375f, 0.625f, 0.875f, 0.625f);
             renderBox(renderer, tile, x, y, z, 0.0f, 0.875f, 0.0f, 1.0f, 1.0f, 1.0f);
-            Tile_setShape(tile, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f);
+            setTileBounds(tile, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f);
             return true;
         }
 
@@ -107,7 +119,7 @@ static bool hook_tessellateInWorld(TileRenderer* renderer, Tile* tile, int x, in
             renderBox(renderer, tile, x, y, z, 0.0f, 0.0f, 0.85f, 0.15f, 0.4f, 1.0f);
             renderBox(renderer, tile, x, y, z, 0.85f, 0.0f, 0.85f, 1.0f, 0.4f, 1.0f);
             renderBox(renderer, tile, x, y, z, 0.0f, 0.4f, 0.0f, 1.0f, 0.5f, 1.0f);
-            Tile_setShape(tile, 0.0f, 0.0f, 0.0f, 1.0f, 0.5f, 1.0f);
+            setTileBounds(tile, 0.0f, 0.0f, 0.0f, 1.0f, 0.5f, 1.0f);
             return true;
         }
 
@@ -117,7 +129,7 @@ static bool hook_tessellateInWorld(TileRenderer* renderer, Tile* tile, int x, in
             renderRotatedBox(renderer, tile, x, y, z, meta, 0.0f, 0.5f, 0.75f, 1.0f, 1.0f, 1.0f);
             renderRotatedBox(renderer, tile, x, y, z, meta, 0.0f, 0.5f, 0.0f, 0.2f, 0.75f, 0.75f);
             renderRotatedBox(renderer, tile, x, y, z, meta, 0.8f, 0.5f, 0.0f, 1.0f, 0.75f, 0.75f);
-            Tile_setShape(tile, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f);
+            setTileBounds(tile, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f);
             return true;
         }
 
@@ -126,7 +138,7 @@ static bool hook_tessellateInWorld(TileRenderer* renderer, Tile* tile, int x, in
             renderBox(renderer, tile, x, y, z, 0.3f, 0.0f, 0.3f, 0.7f, 0.1f, 0.7f);
             renderBox(renderer, tile, x, y, z, 0.43f, 0.1f, 0.43f, 0.57f, 0.5f, 0.57f);
             renderBox(renderer, tile, x, y, z, 0.2f, 0.5f, 0.2f, 0.8f, 0.95f, 0.8f);
-            Tile_setShape(tile, 0.2f, 0.0f, 0.2f, 0.8f, 0.95f, 0.8f);
+            setTileBounds(tile, 0.2f, 0.0f, 0.2f, 0.8f, 0.95f, 0.8f);
             return true;
         }
 
@@ -134,7 +146,7 @@ static bool hook_tessellateInWorld(TileRenderer* renderer, Tile* tile, int x, in
         if (blockId == 228) {
             renderBox(renderer, tile, x, y, z, 0.0f, 0.0f, 0.0f, 1.0f, 0.3f, 1.0f);
             renderBox(renderer, tile, x, y, z, 0.3f, 0.3f, 0.3f, 0.7f, 1.0f, 0.7f);
-            Tile_setShape(tile, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f);
+            setTileBounds(tile, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f);
             return true;
         }
     }
@@ -144,36 +156,42 @@ static bool hook_tessellateInWorld(TileRenderer* renderer, Tile* tile, int x, in
 
 JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved) {
     void* handle = dlopen("libminecraftpe.so", RTLD_LAZY);
-    if (!handle) return JNI_VERSION_1_2;
-
-    Tile_tiles = (Tile**)dlsym(handle, "_ZN4Tile5tilesE");
-    Tile_setShape = (void (*)(Tile*, float, float, float, float, float, float))
-        dlsym(handle, "_ZN4Tile8setShapeEffffff");
-
-    void* tessellateAddr = dlsym(handle, "_ZN12TileRenderer17tessellateInWorldEP4Tileiii");
-    if (!tessellateAddr) {
-        tessellateAddr = dlsym(handle, "_ZN12TileRenderer21tessellateBlockInWorldEP4Tileiii");
+    if (!handle) {
+        LOGE("Error: No se pudo abrir libminecraftpe.so");
+        return JNI_VERSION_1_2;
     }
 
+    Tile_tiles = (Tile**)dlsym(handle, "_ZN4Tile5tilesE");
+    void* tessellateAddr = dlsym(handle, "_ZN12TileRenderer17tessellateInWorldEP4Tileiii");
     TileRenderer_tessellateBlockInWorld = (bool (*)(TileRenderer*, Tile*, int, int, int))
         dlsym(handle, "_ZN12TileRenderer21tessellateBlockInWorldEP4Tileiii");
 
-    // Cargar MSHookFunction dinamicamente desde BlockLauncher en tiempo de ejecucion
+    LOGI("Symbols -> tiles:%p, tessInWorld:%p, tessBlock:%p",
+         Tile_tiles, tessellateAddr, TileRenderer_tessellateBlockInWorld);
+
     void (*hookFn)(void*, void*, void**) = NULL;
-    void* blHandle = dlopen("libmcpelauncher_tinysubstrate.so", RTLD_LAZY);
-    if (!blHandle) {
-        blHandle = dlopen("libmcpelauncher.so", RTLD_LAZY);
-    }
-    if (blHandle) {
-        hookFn = (void (*)(void*, void*, void**))dlsym(blHandle, "MSHookFunction");
+    const char* libs[] = {
+        "libmcpelauncher_tinysubstrate.so",
+        "libmcpelauncher.so",
+        "libsubstrate.so"
+    };
+
+    for (int i = 0; i < 3 && !hookFn; i++) {
+        void* h = dlopen(libs[i], RTLD_LAZY);
+        if (h) {
+            hookFn = (void (*)(void*, void*, void**))dlsym(h, "MSHookFunction");
+        }
     }
     if (!hookFn) {
         hookFn = (void (*)(void*, void*, void**))dlsym(RTLD_DEFAULT, "MSHookFunction");
     }
 
-    if (hookFn && tessellateAddr && Tile_setShape && TileRenderer_tessellateBlockInWorld) {
+    if (hookFn && tessellateAddr && TileRenderer_tessellateBlockInWorld) {
         hookFn(tessellateAddr, (void*)&hook_tessellateInWorld, (void**)&orig_tessellateInWorld);
-        LOGI("Hook 3D enlazado dinamicamente con exito!");
+        LOGI("Hook 3D enlazado con exito!");
+    } else {
+        LOGE("Fallo al enlazar hook -> hookFn:%p, tessAddr:%p, tessBlock:%p",
+             hookFn, tessellateAddr, TileRenderer_tessellateBlockInWorld);
     }
 
     return JNI_VERSION_1_2;
