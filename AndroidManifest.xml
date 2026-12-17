@@ -1,15 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+<manifest xmlns:android="http://android.com"
     package="com.mrcrayfish.furniture.addon081"
     android:versionCode="1"
     android:versionName="1.0">
 
-    <uses-sdk android:minSdkVersion="9" android:targetSdkVersion="19" />
+    <uses-sdk android:minSdkVersion="9" android:targetSdkVersion="21" />
     <uses-permission android:name="net.zhuoweizhang.mcpelauncher.ADDON" />
 
-    <application android:label="Furniture 3D Addon (0.8.1)">
+    <application
+        android:label="Furniture 3D Addon (0.8.1)"
+        android:hasCode="false">
         <meta-data
             android:name="net.zhuoweizhang.mcpelauncher.api.nativelibname"
             android:value="furniture081" />
     </application>
 </manifest>
+
