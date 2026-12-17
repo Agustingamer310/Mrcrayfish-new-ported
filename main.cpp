@@ -34,12 +34,10 @@ static int getRealBlockId(Tile* tile) {
             }
         }
     }
-    int id28 = *(int*)((char*)tile + 28);
-    if (id28 >= 224 && id28 <= 243) return id28;
-    int id32 = *(int*)((char*)tile + 32);
-    if (id32 >= 224 && id32 <= 243) return id32;
-    int id24 = *(int*)((char*)tile + 24);
-    if (id24 >= 224 && id24 <= 243) return id24;
+    for (int offset = 4; offset <= 64; offset += 4) {
+        int val = *(int*)((char*)tile + offset);
+        if (val >= 224 && val <= 243) return val;
+    }
     return 0;
 }
 
@@ -160,9 +158,22 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved) {
     TileRenderer_tessellateBlockInWorld = (bool (*)(TileRenderer*, Tile*, int, int, int))
         dlsym(handle, "_ZN12TileRenderer21tessellateBlockInWorldEP4Tileiii");
 
-    if (tessellateAddr && Tile_setShape && TileRenderer_tessellateBlockInWorld) {
-        MSHookFunction(tessellateAddr, (void*)&hook_tessellateInWorld, (void**)&orig_tessellateInWorld);
-        LOGI("Hook 3D aplicado con exito!");
+    // Cargar MSHookFunction dinamicamente desde BlockLauncher en tiempo de ejecucion
+    void (*hookFn)(void*, void*, void**) = NULL;
+    void* blHandle = dlopen("libmcpelauncher_tinysubstrate.so", RTLD_LAZY);
+    if (!blHandle) {
+        blHandle = dlopen("libmcpelauncher.so", RTLD_LAZY);
+    }
+    if (blHandle) {
+        hookFn = (void (*)(void*, void*, void**))dlsym(blHandle, "MSHookFunction");
+    }
+    if (!hookFn) {
+        hookFn = (void (*)(void*, void*, void**))dlsym(RTLD_DEFAULT, "MSHookFunction");
+    }
+
+    if (hookFn && tessellateAddr && Tile_setShape && TileRenderer_tessellateBlockInWorld) {
+        hookFn(tessellateAddr, (void*)&hook_tessellateInWorld, (void**)&orig_tessellateInWorld);
+        LOGI("Hook 3D enlazado dinamicamente con exito!");
     }
 
     return JNI_VERSION_1_2;
