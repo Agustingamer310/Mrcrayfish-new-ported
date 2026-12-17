@@ -1,4 +1,4 @@
-name: Compilar Addon MCPE 0.8.1
+name: Build Furniture 0.8.1 Addon APK
 
 on:
   push:
@@ -8,70 +8,43 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - name: Descargar codigo
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Configurar Java 17
-        uses: actions/setup-java@v4
+      - name: Setup Android NDK
+        uses: nttld/setup-ndk@v1
+        id: setup-ndk
         with:
-          distribution: 'temurin'
-          java-version: '17'
+          ndk-version: r21e
 
-      - name: Configurar Gradle 8.2
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.2'
-
-      - name: Compilar NDK y generar APK instalable
+      - name: Build Native Library (.so)
         run: |
-          mkdir -p src/main/jni src/main/res/values
-          [ -f main.cpp ] && mv main.cpp src/main/jni/
-          [ -f Android.mk ] && mv Android.mk src/main/jni/
-          [ -f Application.mk ] && mv Application.mk src/main/jni/
-          [ -f substrate.h ] && mv substrate.h src/main/jni/
-          [ -f jni/main.cpp ] && mv jni/* src/main/jni/
-          [ -f AndroidManifest.xml ] && mv AndroidManifest.xml src/main/
+          ${{ steps.setup-ndk.outputs.ndk-path }}/ndk-build \
+            NDK_PROJECT_PATH=. \
+            APP_BUILD_SCRIPT=Android.mk \
+            NDK_APPLICATION_MK=Application.mk
 
-          echo "void MSHookFunction(void *s, void *r, void **res) {}" > src/main/jni/stub.c
-          printf '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n<string name="app_name">Furniture 3D Addon</string>\n</resources>\n' > src/main/res/values/strings.xml
-          echo 'rootProject.name = "Furniture3DAddon081"' > settings.gradle
+      - name: Package and Sign APK (v1 for BlockLauncher)
+        run: |
+          BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | tail -n 1)
+          PLATFORM=$(ls -d $ANDROID_HOME/platforms/android-* | tail -n 1)
 
-          cat << 'EOF' > build.gradle
-          buildscript {
-              repositories { google(); mavenCentral() }
-              dependencies { classpath 'com.android.tools.build:gradle:8.1.4' }
-          }
-          allprojects {
-              repositories { google(); mavenCentral() }
-          }
-          apply plugin: 'com.android.application'
-          android {
-              namespace 'com.mrcrayfish.furniture.addon081'
-              compileSdk 33
-              defaultConfig {
-                  applicationId "com.mrcrayfish.furniture.addon081"
-                  minSdk 14
-                  targetSdk 33
-                  versionCode 1
-                  versionName "1.0"
-                  ndk { abiFilters "armeabi-v7a" }
-              }
-              packagingOptions {
-                  jniLibs {
-                      excludes += ['**/libmcpelauncher_tinysubstrate.so']
-                  }
-              }
-              externalNativeBuild {
-                  ndkBuild { path "src/main/jni/Android.mk" }
-              }
-          }
-          EOF
+          mkdir -p build/lib
+          cp -r libs/* build/lib/
 
-          gradle assembleDebug
+          $BUILD_TOOLS/aapt package -f -M AndroidManifest.xml -I "$PLATFORM/android.jar" -F build/unsigned.apk build
 
-      - name: Subir APK compilada
+          keytool -genkey -v -keystore build/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+
+          jarsigner -verbose -sigalg SHA1withRSA -digestalg SHA1 -keystore build/debug.keystore -storepass android build/unsigned.apk androiddebugkey
+
+          $BUILD_TOOLS/zipalign -f 4 build/unsigned.apk Furniture3D_Addon_081.apk
+
+      - name: Upload Addon APK
         uses: actions/upload-artifact@v4
         with:
-          name: Furniture3DAddon081
-          path: build/outputs/apk/debug/*.apk
+          name: Furniture3D_Addon_081
+          path: Furniture3D_Addon_081.apk
+
