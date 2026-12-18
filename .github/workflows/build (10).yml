@@ -1,0 +1,49 @@
+name: Build Furniture 0.8.1 Addon APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Android NDK
+        uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: r21e
+
+      - name: Build Native Library (.so)
+        run: |
+          ${{ steps.setup-ndk.outputs.ndk-path }}/ndk-build \
+            NDK_PROJECT_PATH=. \
+            APP_BUILD_SCRIPT=Android.mk \
+            NDK_APPLICATION_MK=Application.mk
+
+      - name: Package and Sign APK (v1 for BlockLauncher)
+        run: |
+          BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
+          PLATFORM=$(ls -d $ANDROID_HOME/platforms/android-* | sort -V | tail -n 1)
+
+          mkdir -p build/lib build/res
+          cp -r libs/* build/lib/
+
+          $BUILD_TOOLS/aapt package -f -M AndroidManifest.xml -S build/res -I "$PLATFORM/android.jar" -F build/unsigned.apk build
+
+          keytool -genkey -v -keystore build/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+
+          jarsigner -verbose -sigalg SHA1withRSA -digestalg SHA1 -keystore build/debug.keystore -storepass android build/unsigned.apk androiddebugkey
+
+          $BUILD_TOOLS/zipalign -f 4 build/unsigned.apk Furniture3D_Addon_081.apk
+
+      - name: Upload Addon APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Furniture3D_Addon_081
+          path: Furniture3D_Addon_081.apk
