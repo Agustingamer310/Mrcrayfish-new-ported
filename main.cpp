@@ -1,7 +1,7 @@
 #include <jni.h>
 #include <dlfcn.h>
-#include <cstdio>
-#include <cstdlib>
+#include <stdio.h>
+#include <stdlib.h>
 
 struct Tile {
     void** vtable;
@@ -180,4 +180,3 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved) {
 
     return JNI_VERSION_1_2;
 }
-
