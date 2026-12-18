@@ -33,6 +33,19 @@ static void writeLog(const char* msg) {
     }
 }
 
+static void* findSymbol(void* handle, const char** names, int count) {
+    for (int i = 0; i < count; i++) {
+        void* sym = dlsym(handle, names[i]);
+        if (sym) {
+            char buf[256];
+            snprintf(buf, sizeof(buf), "   -> Encontrado: %s (%p)", names[i], sym);
+            writeLog(buf);
+            return sym;
+        }
+    }
+    return NULL;
+}
+
 static void setTileBounds(Tile* tile, float minX, float minY, float minZ, float maxX, float maxY, float maxZ) {
     tile->minX = minX; tile->minY = minY; tile->minZ = minZ;
     tile->maxX = maxX; tile->maxY = maxY; tile->maxZ = maxZ;
@@ -146,9 +159,24 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved) {
     }
 
     Tile_tiles = (Tile**)dlsym(handle, "_ZN4Tile5tilesE");
-    void* tessellateAddr = dlsym(handle, "_ZN12TileRenderer17tessellateInWorldEP4Tileiii");
+
+    const char* tessInWorldCandidates[] = {
+        "_ZN12TileRenderer17tessellateInWorldEP4Tileiiib",
+        "_ZN12TileRenderer17tessellateInWorldEP4Tileiii",
+        "_ZN12TileRenderer17tessellateInWorldEP4Tileiiii",
+        "_ZN12TileRenderer17tessellateInWorldER4Tileiii"
+    };
+
+    const char* tessBlockCandidates[] = {
+        "_ZN12TileRenderer21tessellateBlockInWorldEP4Tileiii",
+        "_ZN12TileRenderer21tessellateBlockInWorldEP4Tileiiii",
+        "_ZN12TileRenderer21tessellateBlockInWorldEP4Tileiiib",
+        "_ZN12TileRenderer21tessellateBlockInWorldER4Tileiii"
+    };
+
+    void* tessellateAddr = findSymbol(handle, tessInWorldCandidates, 4);
     TileRenderer_tessellateBlockInWorld = (bool (*)(TileRenderer*, Tile*, int, int, int))
-        dlsym(handle, "_ZN12TileRenderer21tessellateBlockInWorldEP4Tileiii");
+        findSymbol(handle, tessBlockCandidates, 4);
 
     char buf[256];
     snprintf(buf, sizeof(buf), "2. Simbolos -> tiles:%p | tessInWorld:%p | tessBlock:%p",
